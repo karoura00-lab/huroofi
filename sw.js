@@ -1,11 +1,11 @@
 // حروفي service worker: the app opens without a connection and the last screens
 // stay available. Sending an answer still needs the network.
-const VERSION = 'huroofi-v1';
+const VERSION = 'huroofi-v2';
 const SHELL = 'huroofi-shell-' + VERSION;
 const DATA = 'huroofi-data-' + VERSION;
 const SHELL_FILES = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest',
   '/offline.html', '/icons/icon-192.png', '/icons/icon-512.png',
-  '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png'];
+  '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png', '/sfx/correct.mp3', '/sfx/wrong.mp3'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
