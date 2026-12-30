@@ -14,11 +14,99 @@ function esc(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+function num(n) {
+  return String(n == null ? '' : n).replace(/[0-9]/g, (d) => AR_DIGITS[Number(d)]);
+}
+
 function toast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
   clearTimeout(toast._t);
   toast._t = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+// ---------------------------------------------------------------- أصوات
+const SFX = { correct: '/sfx/correct.mp3', wrong: '/sfx/wrong.mp3' };
+const sfxOn = () => { try { return localStorage.getItem('hrf_sfx') !== '0'; } catch { return true; } };
+const sfxCache = {};
+function playSfx(name) {
+  if (!sfxOn()) return;
+  try {
+    const a = sfxCache[name] || (sfxCache[name] = new Audio(SFX[name]));
+    a.currentTime = 0;
+    a.volume = 0.9;
+    const pr = a.play();
+    if (pr && pr.catch) pr.catch(() => { /* صامت أو ممنوع */ });
+  } catch { /* مفيش صوت؟ مش مشكلة */ }
+}
+function setSfx(on) {
+  try { localStorage.setItem('hrf_sfx', on ? '1' : '0'); } catch { /* وضع خاص */ }
+  document.querySelectorAll('[data-sfx]').forEach((b) => {
+    b.textContent = on ? '🔊' : '🔇';
+    b.setAttribute('aria-label', on ? 'الصوت شغال — اضغط للكتم' : 'الصوت مكتوم — اضغط للتشغيل');
+    b.setAttribute('aria-pressed', on ? 'false' : 'true');
+  });
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sfx]');
+  if (!b) return;
+  e.preventDefault();
+  setSfx(!sfxOn());
+});
+const sfxButton = () => `<button class="sfxBtn" type="button" data-sfx aria-pressed="${sfxOn() ? 'false' : 'true'}" aria-label="${sfxOn() ? 'الصوت شغال — اضغط للكتم' : 'الصوت مكتوم — اضغط للتشغيل'}">${sfxOn() ? '🔊' : '🔇'}</button>`;
+
+// ---------------------------------------------- لمسات بلس: ناعمة ومحدودة
+const plusMoment = { info: null, shownThisSession: false };
+let pendingPlusLine = false;
+const dayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+const readFlag = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const writeFlag = (k, v) => { try { localStorage.setItem(k, v); } catch { /* وضع خاص */ } };
+const plusDismissedToday = () => readFlag('hrf_plus_off') === dayKey();
+function dismissPlusToday() { writeFlag('hrf_plus_off', dayKey()); plusMoment.shownThisSession = true; }
+async function plusInfo() {
+  if (!plusMoment.info) {
+    try { plusMoment.info = await api('plus/state'); } catch { plusMoment.info = { premium: true }; }
+  }
+  return plusMoment.info;
+}
+function plusOfferLine(p) {
+  return `كل الـ${num(28)} حرف بدل ${num(p.freeLetters || 10)}، وإجابات بلا حد بدل ${num(p.freeAnswersPerDay || 30)} في اليوم، وتقرير لكل طفل`;
+}
+function upsellSheet({ title, body, note }) {
+  if (document.getElementById('upsell')) return;
+  plusMoment.shownThisSession = true;
+  const el = document.createElement('div');
+  el.id = 'upsell';
+  el.className = 'upsell';
+  el.innerHTML = `<div class="upsellCard" role="dialog" aria-modal="true" aria-label="حروفي بلس">
+      <h2>${esc(title)}</h2>
+      <p>${esc(body)}</p>
+      ${note ? `<p class="small muted">${esc(note)}</p>` : ''}
+      <div class="upsellBtns">
+        <a class="btn" href="#/plus" id="upsellGo">اعرف عن Plus</a>
+        <button class="btn ghost" id="upsellNo" type="button">مش دلوقتي</button>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  el.querySelector('#upsellNo').addEventListener('click', () => { dismissPlusToday(); el.remove(); });
+  el.querySelector('#upsellGo').addEventListener('click', () => el.remove());
+}
+async function plusLineUnder(where) {
+  const p = await plusInfo();
+  if (p.premium || plusDismissedToday() || plusMoment.shownThisSession) return;
+  plusMoment.shownThisSession = true;
+  const firstTime = readFlag('hrf_plus_first') !== '1';
+  if (firstTime) writeFlag('hrf_plus_first', '1');
+  const line = document.createElement('p');
+  line.className = 'plusLine';
+  line.innerHTML = `${firstTime ? 'عايز المزيد؟' : 'عايز تكمل؟'} بلس بيفتح ${plusOfferLine(p)}.
+    <a href="#/plus">اعرف عن Plus</a>
+    <button type="button" class="linklike" id="plusNo">مش دلوقتي</button>`;
+  const host = document.querySelector(where);
+  if (host) host.appendChild(line);
+  const no = line.querySelector('#plusNo');
+  if (no) no.addEventListener('click', () => { dismissPlusToday(); line.remove(); });
 }
 
 async function api(path, opts = {}) {
@@ -34,6 +122,7 @@ async function api(path, opts = {}) {
     const err = new Error((data && data.error) || 'حصل خطأ');
     err.field = data && data.field;
     err.status = res.status;
+    err.data = data;
     throw err;
   }
   return data;
@@ -121,8 +210,11 @@ function kidRow(c) {
         <b>${esc(c.name)}</b>
         <span class="muted">${c.mastered} حرف متقن · ${pct}% متوسط القوة</span>
       </div>
-      <a class="btn gold small" href="#/practice/${c.id}">درّب</a>
-      <a class="btn ghost small" href="#/child/${c.id}">التقدّم</a>
+      <div class="kidBtns">
+        <a class="btn gold small" href="#/practice/${c.id}">درّب</a>
+        <a class="btn ghost small" href="#/child/${c.id}">التقدّم</a>
+        <a class="btn ghost small" href="#/report/${c.id}">تقرير</a>
+      </div>
     </div>`;
 }
 
@@ -154,6 +246,11 @@ async function viewDashboard() {
         <button class="btn gold" type="submit">أضف</button>
       </form>
     </div>
+    <div class="card" id="plusCard">
+      <h2>حروفي بلس</h2>
+      <p class="muted" id="plusLine">كل الـ٢٨ حرف، وإجابات بلا حد، وتقرير لكل طفل.</p>
+      <a class="btn ghost" href="#/plus" id="plusBtn">اعرف بلس</a>
+    </div>
     <button class="btn ghost" id="signout">خروج</button>`;
 
   document.getElementById('childForm').addEventListener('submit', async (e) => {
@@ -178,6 +275,17 @@ async function viewDashboard() {
     state.user = null;
     location.hash = '#/';
   });
+
+  api('plus/state').then((p) => {
+    const card = document.getElementById('plusCard');
+    if (!card) return;
+    if (p.premium) { card.remove(); return; }
+    const line = document.getElementById('plusLine');
+    if (!line) return;
+    line.textContent = p.lastRequest && p.lastRequest.status === 'pending'
+      ? 'طلبك مستني التفعيل — أول ما نتأكد من التحويل هيشتغل على طول.'
+      : `كل الـ${num(28)} حرف بدل ${num(p.freeLetters)}، وإجابات بلا حد بدل ${num(p.freeAnswersPerDay)} في اليوم، وتقرير لكل طفل — ${num(p.price)} جنيه مرة واحدة.`;
+  }).catch(() => {});
 }
 
 function speak(text) {
@@ -193,7 +301,22 @@ function speak(text) {
 async function viewPractice(childId) {
   const child = state.children.find((c) => String(c.id) === String(childId));
   view.innerHTML = `<div class="loading">بنجهّز أول سؤال…</div>`;
-  const start = await api('practice/start', { method: 'POST', body: { childId } });
+  let start;
+  try {
+    start = await api('practice/start', { method: 'POST', body: { childId } });
+  } catch (err) {
+    if (err.status === 402 && err.data && err.data.plus) {
+      const p = await plusInfo();
+      upsellSheet({
+        title: 'خلصت إجاباتك المجانية النهاردة',
+        body: `استعملت ${num(err.data.used)} من ${num(err.data.limit)} إجابة في الخطة المجانية. بلس بيفتحلك ${plusOfferLine(p)}.`,
+        note: `الاشتراك ${num(p.price)} جنيه — دفعة واحدة على إنستاباي، والتفعيل بإيد.`,
+      });
+      location.hash = '#/dashboard';
+      return;
+    }
+    throw err;
+  }
   state.practice = {
     childId,
     item: start.item,
@@ -217,6 +340,7 @@ function renderPractice(child) {
     <div class="practice">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
         <a class="btn ghost small" href="#/dashboard">رجوع</a>
+        ${sfxButton()}
         <span class="pill">${esc(child ? child.name : '')} · ${p.correct} صح من ${p.asked}</span>
       </div>
       <div class="bar"><i style="width:${pct}%"></i></div>
@@ -268,7 +392,8 @@ function renderPractice(child) {
       fb.textContent = data.correct
         ? `صح! «${data.word}» بتبدأ بـ «${data.correctLetter}»`
         : `لأ، «${data.word}» بتبدأ بـ «${data.correctLetter}»`;
-      speak(data.correctLetter);
+      playSfx(data.correct ? 'correct' : 'wrong');
+      setTimeout(() => speak(data.correctLetter), 220);
 
       setTimeout(() => {
         p.item = data.next;
@@ -295,6 +420,7 @@ async function finishSession(child) {
   } catch { /* keep the local numbers if the call fails */ }
   p.session = session;
   renderPracticeDone(child);
+  await plusLineUnder('#view');
 }
 
 function renderPracticeDone(child) {
@@ -388,6 +514,109 @@ async function viewChild(childId) {
 
 // ---------- router ----------
 
+// ---------------------------------------------------------------- بلس وتقرير
+async function viewPlus() {
+  view.innerHTML = `<div class="loading">بنجهّز صفحة بلس…</div>`;
+  const d = await api('plus/state');
+  const st = d.premium
+    ? `<div class="card okcard"><b>حسابك بلس شغّال ✓</b><p class="muted">${d.premiumUntil ? 'لحد ' + new Date(d.premiumUntil).toLocaleDateString('ar-EG') : 'مدى الحياة'}</p></div>`
+    : d.lastRequest && d.lastRequest.status === 'pending'
+      ? `<div class="card waitcard"><b>طلبك وصل ومستني المراجعة</b><p class="muted">هنفعّلهولك أول ما نتأكد من التحويل.</p></div>`
+      : '';
+  view.innerHTML = `
+    <h1>حروفي بلس</h1>
+    <p class="lede">دفعة واحدة على إنستاباي، والتفعيل بإيد — من غير كروت ولا اشتراك تلقائي.</p>
+    <p>${sfxButton()}</p>
+    ${st}
+    <div class="card">
+      <h2>اللي بياخده المشترك</h2>
+      <div class="ptable">
+        <div class="phead"><span></span><b class="pf">مجانًا</b><b class="pp">بلس</b></div>
+        ${d.features.map((f) => `<div class="prow"><span>${esc(f.title)}</span><b class="pf">${esc(f.free)}</b><b class="pp">${esc(f.plus)}</b></div>`).join('')}
+      </div>
+    </div>
+    <div class="card">
+      <h2>السعر</h2>
+      <div class="price">${num(d.price)} <small>جنيه</small></div>
+      <p class="muted">دفعة واحدة. مدة الاشتراك بتتحدد وقت التفعيل (شهر / سنة / مدى الحياة).</p>
+      <a class="btn gold" href="${esc(d.payUrl)}" target="_blank" rel="noopener">افتح لينك الدفع على إنستاباي</a>
+      <p class="muted small">أو حوّل على: <b dir="ltr">${esc(d.payHandle)}</b></p>
+    </div>
+    <div class="card">
+      <h2>بعد ما تحوّل</h2>
+      <form id="payForm">
+        <div class="field"><label for="psname">الاسم اللي حوّلت بيه</label><input id="psname" autocomplete="name" required></div>
+        <div class="field"><label for="psphone">رقم الموبايل اللي حوّلت منه</label><input id="psphone" type="tel" inputmode="tel" dir="ltr" required></div>
+        <div class="field"><label for="pref">رقم عملية التحويل (اختياري لو رفعت صورة)</label><input id="pref" placeholder="مثال: 123456789" dir="ltr"></div>
+        <div class="field"><label for="prec">أو صورة الإيصال</label><input id="prec" type="file" accept="image/*"></div>
+        <p class="err" id="perr"></p>
+        <button class="btn gold" type="submit">دفعت ✓</button>
+      </form>
+    </div>
+    <a class="btn ghost" href="#/dashboard">رجوع</a>`;
+
+  document.getElementById('payForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = document.getElementById('perr');
+    err.textContent = '';
+    const file = document.getElementById('prec').files[0];
+    let receipt = null;
+    if (file) {
+      if (file.size > 900000) { err.textContent = 'الصورة كبيرة — صوّريها بجودة أقل'; return; }
+      receipt = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(file); });
+    }
+    try {
+      await api('plus/request', { method: 'POST', body: {
+        reference: document.getElementById('pref').value, receipt,
+        senderName: document.getElementById('psname').value,
+        senderPhone: document.getElementById('psphone').value,
+      } });
+      toast('وصلنا طلبك ✓');
+      await viewPlus();
+    } catch (ex) { err.textContent = ex.message; }
+  });
+}
+
+async function viewReport(childId) {
+  view.innerHTML = `<div class="loading">بنجهّز التقرير…</div>`;
+  let d;
+  try {
+    d = await api('report/' + childId);
+  } catch (err) {
+    if (err.status === 402 && err.data && err.data.plus) {
+      let price = 1000;
+      try { const st = await api('plus/state'); price = st.price || price; } catch { /* السعر الافتراضي */ }
+      upsellSheet({
+        title: 'تقرير الطفل في بلس',
+        body: 'تقرير كل طفل (الحروف اللي اتقنها، الحروف اللي محتاجة شغل، ومحاولات الأسبوع) بيفتح مع بلس — ومعاه كل الـ٢٨ حرف، وإجابات بلا حد، وتقرير لكل طفل.',
+        note: `الاشتراك ${num(price)} جنيه — دفعة واحدة على إنستاباي، والتفعيل بإيد.`,
+      });
+      location.hash = '#/dashboard';
+      return;
+    }
+    throw err;
+  }
+  view.innerHTML = `
+    <h1>تقرير ${esc(d.child.name)}</h1>
+    <p class="lede">آخر ٧ أيام.</p>
+    <div class="card">
+      <div class="sess"><span>حروف اتقنها</span><span class="pill">${num(d.mastered.length)} من ${num(d.total)}</span></div>
+      <div class="sess"><span>حروف اتشتغل عليها</span><span class="pill">${num(d.touched)}</span></div>
+      <div class="sess"><span>محاولات الأسبوع</span><span class="pill">${num(d.week.attempts)}</span></div>
+      <div class="sess"><span>دقة الأسبوع</span><span class="pill">${num(d.week.accuracy)}%</span></div>
+    </div>
+    <div class="card">
+      <h2>محتاجة شغل أكتر</h2>
+      <p class="lettersRow">${d.weak.length ? d.weak.map((l) => `<span class="letterChip">${esc(l)}</span>`).join('') : '<span class="muted">مفيش — كل الحروف اللي اشتغل عليها كويسة.</span>'}</p>
+    </div>
+    <div class="card">
+      <h2>حروف اتقنها</h2>
+      <p class="lettersRow">${d.mastered.length ? d.mastered.map((l) => `<span class="letterChip ok">${esc(l)}</span>`).join('') : '<span class="muted">لسه. كمّلوا التدريب.</span>'}</p>
+    </div>
+    <a class="btn ghost" href="#/dashboard">رجوع</a>`;
+}
+
+
 async function route() {
   const hash = location.hash || '#/';
   try {
@@ -405,6 +634,9 @@ async function route() {
     }
 
     if (hash === '#/dashboard') return viewDashboard();
+    if (hash === '#/plus') return viewPlus();
+    const rep = hash.match(/^#\/report\/(\d+)$/);
+    if (rep) return viewReport(rep[1]);
 
     const prac = hash.match(/^#\/practice\/(\d+)$/);
     if (prac) {
@@ -449,7 +681,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
     b.id = 'pwaInstall';
     b.type = 'button';
     b.textContent = 'تثبيت';
-    b.style.cssText = 'margin-inline-start:8px;min-height:36px;padding:6px 12px;border-radius:10px;border:1px solid #6d1f2c;background:transparent;color:#6d1f2c;font:inherit;font-size:14px;cursor:pointer';
+    b.className = 'install'; b.style.cssText = 'margin-inline-start:8px;cursor:pointer';
     b.addEventListener('click', async () => {
       if (!INSTALL_PROMPT) return;
       INSTALL_PROMPT.prompt();
