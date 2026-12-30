@@ -83,8 +83,10 @@ async function ownedChild(userId, childId) {
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 
 export default async function handler(req, res) {
-  const parts = Array.isArray(req.query.path) ? req.query.path : [req.query.path].filter(Boolean);
-  const route = parts.join('/');
+  // Derive the route from the URL itself: Vercel's catch-all param name is not
+  // stable across runtimes, and a wrong guess silently 404s every route.
+  const rawPath = String(req.url || '').split('?')[0];
+  const route = rawPath.replace(/^\/api\/?/, '').replace(/\/$/, '');
   const method = req.method || 'GET';
 
   try {
