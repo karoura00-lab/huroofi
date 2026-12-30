@@ -162,6 +162,34 @@ await page.evaluate(() => { location.hash = '#/dashboard'; });
 await wait(1200);
 await page.screenshot({ path: `${OUT}/06-dashboard-desktop.png` });
 
+// ---- Plus / upsell checks ----
+await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
+await page.evaluate(() => { location.hash = '#/dashboard'; });
+await wait(1200);
+const cardLine = await page.$eval('#plusLine', (el) => el.textContent).catch(() => null);
+console.log('CARD_LINE', cardLine);
+await page.screenshot({ path: `${OUT}/07-plus-card.png` });
+
+// report while free -> upsell sheet
+await page.evaluate(() => { location.hash = '#/report/1'; });
+await wait(1600);
+const sheet = await page.$eval('#upsell', (el) => el.innerText).catch(() => null);
+console.log('UPSELL_SHEET', sheet ? sheet.replace(/\n/g, ' | ') : 'MISSING');
+await page.screenshot({ path: `${OUT}/08-upsell-sheet.png` });
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('#upsell button')].find((x) => x.textContent.includes('مش دلوقتي'));
+  if (b) b.click();
+});
+await wait(400);
+const offFlag = await page.evaluate(() => localStorage.getItem('hrf_plus_off'));
+console.log('DISMISS_FLAG', offFlag);
+
+// plus page
+await page.evaluate(() => { location.hash = '#/plus'; });
+await wait(1200);
+const plusTxt = await page.evaluate(() => document.body.innerText.slice(0, 400).replace(/\n+/g, ' | '));
+console.log('PLUS_PAGE', plusTxt);
+await page.screenshot({ path: `${OUT}/09-plus-page.png` });
 console.log('shots done');
 await browser.close();
 await new Promise((r) => web.close(r));
