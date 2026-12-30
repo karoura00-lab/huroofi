@@ -432,3 +432,48 @@ async function route() {
 
 window.addEventListener('hashchange', route);
 route();
+
+// PWA: installable app shell for حروفي.
+let INSTALL_PROMPT = null;
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  INSTALL_PROMPT = e;
+  const host = document.querySelector('.top') || document.body;
+  if (!document.querySelector('#pwaInstall')) {
+    const b = document.createElement('button');
+    b.id = 'pwaInstall';
+    b.type = 'button';
+    b.textContent = 'تثبيت';
+    b.style.cssText = 'margin-inline-start:8px;min-height:36px;padding:6px 12px;border-radius:10px;border:1px solid #6d1f2c;background:transparent;color:#6d1f2c;font:inherit;font-size:14px;cursor:pointer';
+    b.addEventListener('click', async () => {
+      if (!INSTALL_PROMPT) return;
+      INSTALL_PROMPT.prompt();
+      await INSTALL_PROMPT.userChoice.catch(() => null);
+      INSTALL_PROMPT = null;
+      b.remove();
+    });
+    host.appendChild(b);
+  }
+});
+window.addEventListener('appinstalled', () => {
+  INSTALL_PROMPT = null;
+  const b = document.querySelector('#pwaInstall');
+  if (b) b.remove();
+});
+window.addEventListener('offline', () => {
+  if (document.querySelector('#offlineBar')) return;
+  const bar = document.createElement('div');
+  bar.id = 'offlineBar';
+  bar.textContent = 'إنت مش متصل — الصفحات اللي فتحتها قبل كده شغالة، والتسجيل محتاج نت.';
+  bar.style.cssText = 'position:sticky;top:0;z-index:50;background:#fbf3e0;color:#6d5423;border-bottom:1px solid #e2cfa7;padding:8px 14px;font-size:14px;text-align:center';
+  document.body.prepend(bar);
+});
+window.addEventListener('online', () => {
+  const bar = document.querySelector('#offlineBar');
+  if (bar) bar.remove();
+});
