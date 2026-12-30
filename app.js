@@ -58,7 +58,7 @@ function viewLanding() {
       </form>
       <hr class="sep">
       <p class="muted">ما عندكش حساب؟ <a href="#/signup">اعمل حساب جديد</a></p>
-      <p class="muted">عايز تجرّب بسرعة؟ حساب العرض: <b>demo@huroofi.app</b> / <b>demo1234</b></p>
+      <p class="muted">عايز تجرّب بسرعة؟ حساب العرض <bdi><b>demo@huroofi.app</b></bdi> وكلمة السر <bdi><b>demo1234</b></bdi></p>
     </div>`;
 
   document.getElementById('signinForm').addEventListener('submit', async (e) => {
@@ -116,7 +116,7 @@ function kidRow(c) {
   const pct = Math.round((c.avgStrength || 0) * 100);
   return `
     <div class="kid">
-      <div class="av">${esc(c.avatar || '🐣')}</div>
+      <div class="av">${esc((c.name || '؟').trim().charAt(0))}</div>
       <div class="who">
         <b>${esc(c.name)}</b>
         <span class="muted">${c.mastered} حرف متقن · ${pct}% متوسط القوة</span>
@@ -145,12 +145,10 @@ async function viewDashboard() {
     <div class="card">
       <h2>أضف طفل</h2>
       <form id="childForm">
-        <div class="row">
-          <div class="field"><label for="cname">الاسم</label><input id="cname" required></div>
-          <div class="field" style="max-width:110px"><label for="cage">السن</label>
-            <input id="cage" type="number" min="3" max="14" inputmode="numeric" placeholder="٧"></div>
-          <div class="field" style="max-width:110px"><label for="cav">الشكل</label>
-            <select id="cav"><option>🐣</option><option>🐯</option><option>🦊</option><option>🐼</option><option>🐨</option><option>🦁</option></select></div>
+        <div class="formgrid">
+          <div class="field full"><label for="cname">الاسم</label><input id="cname" required placeholder="اسم الطفل"></div>
+          <div class="field full"><label for="cav">السن</label>
+            <select id="cav"><option value="4">٤ سنين</option><option value="5">٥ سنين</option><option value="6">٦ سنين</option><option value="7" selected>٧ سنين</option><option value="8">٨ سنين</option><option value="9">٩ سنين</option><option value="10">١٠ سنين</option><option value="11">١١ سنة</option><option value="12">١٢ سنة</option></select></div>
         </div>
         <p class="err" id="err"></p>
         <button class="btn gold" type="submit">أضف</button>
@@ -165,7 +163,7 @@ async function viewDashboard() {
     try {
       await api('children', {
         method: 'POST',
-        body: { name: document.getElementById('cname').value, age: document.getElementById('cage').value, avatar: document.getElementById('cav').value },
+        body: { name: document.getElementById('cname').value, age: document.getElementById('cav').value },
       });
       toast('تمت الإضافة');
       await viewDashboard();
@@ -223,17 +221,19 @@ function renderPractice(child) {
       </div>
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="prompt">
-        <span class="em">${esc(item.emoji)}</span>
+        <div class="ask">إيه أول حرف في الكلمة دي؟</div>
         <div class="word">${esc(item.word)}</div>
-        <div class="ask">إيه أول حرف في الكلمة؟</div>
+        <div class="slot" id="slot">؟</div>
       </div>
       <div class="choices" id="choices">
         ${item.choices.map((c) => `<button class="choice" data-c="${esc(c)}">${esc(c)}</button>`).join('')}
       </div>
       <p class="feedback" id="fb"></p>
-      <div class="row">
-        <button class="btn ghost small" id="hear">🔊 اسمع الكلمة</button>
-        <button class="btn ghost small" id="end">خلّص الجلسة</button>
+      <div class="actions">
+        <div class="row">
+          <button class="btn ghost small" id="hear">اسمع الكلمة</button>
+          <button class="btn ghost small" id="end">خلّص الجلسة</button>
+        </div>
       </div>
     </div>`;
 
@@ -257,6 +257,11 @@ function renderPractice(child) {
       if (!data.correct) {
         const right = Array.from(document.querySelectorAll('.choice')).find((b) => b.dataset.c === data.correctLetter);
         if (right) right.classList.add('ok');
+      }
+      const slot = document.getElementById('slot');
+      if (slot) {
+        slot.textContent = data.correctLetter;
+        slot.className = 'slot ' + (data.correct ? 'ok' : 'bad');
       }
       const fb = document.getElementById('fb');
       fb.className = 'feedback ' + (data.correct ? 'ok' : 'bad');
@@ -350,7 +355,7 @@ async function viewChild(childId) {
       <a class="btn ghost small" href="#/dashboard">رجوع</a>
       <a class="btn gold small" href="#/practice/${d.child.id}">درّب دلوقتي</a>
     </div>
-    <h1>${esc(d.child.avatar)} ${esc(d.child.name)}</h1>
+    <h1>${esc(d.child.name)}</h1>
     <p class="lede">${d.child.age ? d.child.age + ' سنين · ' : ''}${mastered} حرف متقن من ٢٨</p>
 
     <div class="card">
@@ -370,7 +375,7 @@ async function viewChild(childId) {
     <div class="card">
       <h2>محتاج تدريب أكتر</h2>
       ${weak.length
-        ? `<p>${weak.map((w) => `<span class="pill">${w.letter} · ${Math.round(w.strength * 100)}%</span>`).join(' ')}</p>
+        ? `<p>${weak.map((w) => `<span class="pill"><bdi>${w.letter}</bdi> · <bdi>${Math.round(w.strength * 100)}%</bdi></span>`).join(' ')}</p>
            <p class="muted">اللعبة هتركّز على الحروف دي في الجلسة الجاية لوحدها.</p>`
         : `<p class="muted">مفيش حرف ضعيف دلوقتي. كمّل جلسات عشان الأرقام تفضل حقيقية.</p>`}
     </div>
